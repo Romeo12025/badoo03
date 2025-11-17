@@ -282,8 +282,23 @@
       const seen = new Set();
       let noNew = 0;
       for(let step=0; step<maxSteps; step++){
-        // collect images
+        // collect images (from <img> and from background-image styles)
         const imgs = Array.from(container.querySelectorAll('img')).map(i=>i.src||i.getAttribute('src')||'').filter(Boolean);
+        // also find elements with background-image style
+        try{
+          const elems = Array.from(container.querySelectorAll('*'));
+          for(const el of elems){
+            try{
+              const style = el.style && el.style.backgroundImage ? el.style.backgroundImage : '';
+              let bg = style || '';
+              if(!bg){ const cs = window.getComputedStyle && window.getComputedStyle(el); if(cs) bg = cs.backgroundImage || ''; }
+              if(bg && bg !== 'none'){
+                const m = /url\(["']?(.*?)["']?\)/.exec(bg);
+                if(m && m[1]) imgs.push(m[1]);
+              }
+            }catch(e){}
+          }
+        }catch(e){}
         let added = 0;
         for(const u of imgs){ if(u && !seen.has(u)){ seen.add(u); added++; } }
         if(added === 0) noNew++; else noNew = 0;
@@ -346,9 +361,31 @@
       const locSection = root.querySelector('[data-qa="location"]') || root.querySelector('.user-section[data-qa="location"]') || root.querySelector('[data-qa-user-section-last]');
       let locationText = '';
       try{ if(locSection){ const textEl = locSection.querySelector('.csms-view-profile-block__header-text') || locSection.querySelector('.csms-header-2') || locSection; locationText = textEl ? ((textEl.innerText || textEl.textContent || '').trim()) : ''; } }catch(e){ locationText = ''; }
-      // attempt to load/scroll the profile gallery to reveal more images
+      // attempt to open fullscreen gallery (double-click) and load/scroll it to reveal more images
       let imgs = [];
-      try{ imgs = await loadAllProfileGallery(root, {maxSteps:12, stepDelay:260}); }catch(e){ imgs = []; }
+      try{
+        // attempt to open fullscreen/gallery modal by double-clicking the main image or first thumbnail
+        try{
+          const mainImg = root.querySelector('img') || document.querySelector('img.csms-avatar__image');
+          if(mainImg){
+            try{ const ev = new MouseEvent('dblclick', {view: window, bubbles: true, cancelable: true, clientX: mainImg.getBoundingClientRect().left + 2, clientY: mainImg.getBoundingClientRect().top + 2}); mainImg.dispatchEvent(ev); }catch(e){}
+            // some galleries need an extra click
+            try{ mainImg.click(); }catch(e){}
+          }
+        }catch(e){}
+        // wait briefly for potential modal/gallery to appear
+        const modal = await (async function waitForModal(timeout=1600){
+          const start = Date.now();
+          const selectors = ['.csms-modal', '.modal', '.profile-gallery-modal', '.gallery-modal', '.profile-photos-modal', '.csms-profile-media__modal', '.profile-card-full__gallery'];
+          while(Date.now() - start < timeout){
+            for(const s of selectors){ const el = document.querySelector(s); if(el) return el; }
+            await new Promise(r=>setTimeout(r, 150));
+          }
+          return null;
+        })();
+        const galleryRoot = modal || root;
+        imgs = await loadAllProfileGallery(galleryRoot, {maxSteps:18, stepDelay:300});
+      }catch(e){ imgs = []; }
       // fallback: gather any images in the profile view
       if(!imgs || !imgs.length){ imgs = Array.from(root.querySelectorAll('img')).map(i=> i.src || i.getAttribute('src') || '').filter(Boolean); }
       const idBtn = root.querySelector('button[data-qa-user-id]') || document.querySelector('button[data-qa-user-id]');
@@ -391,7 +428,8 @@
         const opened = await waitForProfileOpen(cfg.openTimeout || 2000);
         if(opened){
           await new Promise(r => setTimeout(r, 200));
-          const data = scrapeOpenProfile();
+          // try to open fullscreen gallery and scrape all images
+          const data = await scrapeOpenProfile();
           if(data){
             LOG('scraped', data.name || data.id, data.images && data.images.length);
             results.push(data);
