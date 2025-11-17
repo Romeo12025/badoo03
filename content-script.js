@@ -306,8 +306,23 @@
           }
         }catch(e){ advanced = false; }
         if(!advanced){
-          const nextBtn = container.querySelector('button[aria-label*="next" i], .next, .gallery-next, .slick-next, button[data-action*="next"]');
-          if(nextBtn){ try{ nextBtn.click(); advanced = true; }catch(e){} }
+          // try container-local next buttons first
+          const nextBtnLocal = container.querySelector('button[aria-label*="next" i], button[title*="Next" i], .next, .gallery-next, .slick-next, button[data-action*="next"]');
+          if(nextBtnLocal){ try{ nextBtnLocal.click(); advanced = true; }catch(e){} }
+          // if not found, try document-level next buttons (some galleries render arrows outside the immediate container)
+          if(!advanced){
+            const nextBtnGlobal = document.querySelector('button[aria-label*="next" i], button[title*="Next" i], .swiper-button-next, .gallery-next, .slick-next, .csms-gallery__next');
+            if(nextBtnGlobal){ try{ nextBtnGlobal.click(); advanced = true; }catch(e){} }
+          }
+          // fallback: try to send keyboard ArrowRight to advance gallery
+          if(!advanced){
+            try{
+              const ev = new KeyboardEvent('keydown', {key:'ArrowRight', code:'ArrowRight', keyCode:39, which:39, bubbles:true, cancelable:true});
+              const target = document.activeElement || document.body || document;
+              target.dispatchEvent(ev);
+              advanced = true;
+            }catch(e){}
+          }
         }
         if(!advanced){
           try{
